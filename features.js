@@ -61,6 +61,85 @@ function verificationPage() {
   const canRequest=!user().verified && latest?.status!=='pending';
   return `<section class="content"><div class="section-heading"><div><span class="eyebrow">TU IDENTIDAD, CON SEGUIMIENTO</span><h1>Mi verificación</h1><p>Envía tu solicitud y consulta aquí el resultado de la revisión.</p></div><a href="#panel" class="button secondary">Volver a mi panel</a></div><div class="notice"><b>Revisión local para el proyecto académico.</b> La aprobación habilita la publicación en este navegador. No verifica un DNI ante RENIEC ni representa una validación oficial. Usa datos ficticios; no subas documentos personales.</div><div class="detail-grid"><div class="stack"><div class="box"><h3>Estado de tu cuenta</h3><span class="tag soft">${e(verificationBadge(user()))}</span>${latest?`<p>Última solicitud: <b>${requestStatus(latest.status)}</b><br>Enviada el ${new Date(latest.created).toLocaleString('es-PE')}</p>${latest.reason?`<p class="notice">Observación: ${e(latest.reason)}</p>`:''}`:'<p>Aún no has enviado ninguna solicitud.</p>'}${user().verified?'<p>Ya puedes publicar tu vivienda desde Mi panel.</p><a href="#panel" class="button">Ir a publicar</a>':''}</div>${canRequest?`<div class="box"><h3>${latest?'Enviar una nueva solicitud':'Solicitar revisión'}</h3><form id="verification-request"><div class="form-grid">${field('Nombre del solicitante *','name','text',user().name,'required minlength="3" maxlength="100"')}${selectField('Tipo de documento de referencia *','document',[['DNI','DNI'],['CE','Carné de extranjería']])}${field('Últimos 4 caracteres del documento de prueba *','documentSuffix','text','','required pattern="[A-Za-z0-9]{4}" maxlength="4" autocomplete="off"')}<label class="field full"><span>Comentario para la revisión</span><textarea name="note" maxlength="800" placeholder="Información adicional para el administrador local"></textarea></label><label class="inline full"><input type="checkbox" name="consent" required> Entiendo que esta es una revisión local de prueba y usaré datos ficticios.</label></div><div id="verification-error" role="alert"></div><div class="form-actions"><button class="button">Enviar solicitud</button></div></form></div>`:''}<div class="box"><h3>Historial de solicitudes</h3>${requests.map(v=>`<div class="request-item"><strong>${requestStatus(v.status)}</strong><p>${new Date(v.created).toLocaleString('es-PE')} · ${e(v.document)} ${v.documentSuffix?'•••• '+e(v.documentSuffix):''}</p>${v.reason?`<p>${e(v.reason)}</p>`:''}${v.reviewed?`<p class="muted">Revisada: ${new Date(v.reviewed).toLocaleString('es-PE')}</p>`:''}</div>`).join('')||'<p>Tu historial aparecerá aquí cuando envíes la primera solicitud.</p>'}</div></div><aside class="box"><h3>¿Quién revisa mi solicitud?</h3><p>El perfil de <b>Administración local</b> tiene una bandeja de solicitudes. Puede aprobarlas o rechazarlas con una observación.</p><ol class="instructions"><li>Envía la solicitud con tu cuenta.</li><li>Cierra sesión y entra en <b>Administración · Demo</b>.</li><li>Abre <b>Solicitudes</b> y revisa la petición.</li><li>Vuelve a tu cuenta para ver el resultado y publicar.</li></ol><p class="muted">Este perfil de demostración está disponible para probar el flujo en el mismo navegador.</p></aside></div></section>`;
 }
+function adminDistributionCard(id, title, unit, entries) {
+  const total = entries.reduce((sum, [, count]) => sum + count, 0);
+  const countedUnit = total === 1 ? unit.singular : unit.plural;
+  const rows = entries.map(([label, count]) =>
+    `<tr><th scope="row">${e(label)}</th><td>${count}</td></tr>`
+  ).join('');
+  return `<div class="col-12 col-lg-6">
+    <section class="box admin-distribution" aria-labelledby="${id}-title">
+      <h2 id="${id}-title">${title}</h2>
+      <p class="admin-total"><strong>${total}</strong> ${countedUnit} en total</p>
+      ${rows ? `<div class="admin-plot" hidden><canvas aria-hidden="true"></canvas></div>
+        <details open><summary>Ver datos de ${unit.plural}</summary>
+          <table aria-labelledby="${id}-title"><thead><tr><th scope="col">Categoría</th><th scope="col">Cantidad</th></tr></thead><tbody>${rows}</tbody></table>
+        </details>` : '<p>Todavía no hay registros.</p>'}
+    </section>
+  </div>`;
+}
+
+function adminDashboardPage() {
+  if (!isAdmin()) return `<section class="content">${empty('Panel de administración','Ingresa con Administración · Demo para consultar los indicadores locales.')}</section>`;
+  const housingTypes = new Map();
+  for (const home of db.properties) {
+    const type = home.type || 'Sin especificar';
+    housingTypes.set(type, (housingTypes.get(type) || 0) + 1);
+  }
+  const byType = [...housingTypes].sort(([a, n], [b, m]) => m - n || a.localeCompare(b, 'es'));
+  const byStatus = [
+    ['pending', 'Pendientes'], ['approved', 'Aprobadas'], ['rejected', 'Rechazadas']
+  ].map(([status, label]) => [label, db.verification.filter(request => request.status === status).length]);
+  return `<section class="content" id="admin-dashboard">
+    <div class="section-heading"><div><span class="eyebrow">ADMINISTRACIÓN LOCAL</span>
+      <h1>Panel de administración</h1><p>Viviendas y solicitudes registradas en este navegador.</p></div>
+      <a class="button" href="#solicitudes">Revisar solicitudes</a>
+    </div>
+    <div class="row g-3">
+      ${adminDistributionCard('admin-homes', 'Viviendas por tipo', {singular:'vivienda', plural:'viviendas'}, byType)}
+      ${adminDistributionCard('admin-requests', 'Solicitudes por estado', {singular:'solicitud', plural:'solicitudes'}, byStatus)}
+    </div>
+  </section>`;
+}
+
+let adminCharts = [];
+function clearAdminCharts() {
+  for (const chart of adminCharts) chart.destroy();
+  adminCharts = [];
+}
+
+function drawAdminCharts() {
+  if (typeof Chart !== 'function') return;
+  for (const card of $$('#admin-dashboard .admin-distribution')) {
+    const plot = $('.admin-plot', card);
+    if (!plot) continue;
+    const rows = $$('tbody tr', card);
+    const canvas = $('canvas', plot);
+    if (!canvas.getContext('2d')) continue;
+    plot.hidden = false;
+    const chart = new Chart(canvas, {
+      type: 'bar',
+      data: {
+        labels: rows.map(row => row.cells[0].textContent),
+        datasets: [{
+          label: 'Cantidad', data: rows.map(row => Number(row.cells[1].textContent)),
+          backgroundColor: '#285b48', borderRadius: 4, maxBarThickness: 22
+        }]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false, indexAxis: 'y',
+        scales: {
+          x: {beginAtZero: true, suggestedMax: 1, ticks: {precision: 0, color: '#213e35'}},
+          y: {grid: {display: false}, ticks: {color: '#213e35', autoSkip: false}}
+        },
+        plugins: {legend: {display: false}}
+      }
+    });
+    adminCharts.push(chart);
+    $('details', card).open = false;
+  }
+}
+
 function adminRequestsPage() {
   if (!isAdmin()) return `<section class="content">${empty('Bandeja de administración','Ingresa con Administración · Demo para revisar las solicitudes locales.')}</section>`;
   const requests=[...db.verification].sort((a,b)=>(a.status==='pending'?0:1)-(b.status==='pending'?0:1)||b.created-a.created);

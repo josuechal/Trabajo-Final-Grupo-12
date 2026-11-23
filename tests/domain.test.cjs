@@ -66,3 +66,20 @@ test('Las galerías incluyen todas las fotografías y controles de ampliación a
   assert.ok(markup.includes('Galería horizontal'));
   assert.ok(markup.includes('Ampliar fotografía 8 de 8'));
 });
+
+test('El panel de administración refleja los totales locales y el resultado de cada revisión',()=>{
+  const c=context();
+  vm.runInContext(`migrateCatalog();
+    db.users.push({id:'nuevo',name:'Nuevo propietario',role:'owner',verified:false});
+    currentId='nuevo';
+    submitVerification({name:'Nuevo propietario',document:'DNI',documentSuffix:'1234'});`,c);
+  assert.doesNotMatch(vm.runInContext('adminDashboardPage()',c),/id="admin-dashboard"/);
+  const panel=vm.runInContext("currentId='admin-demo'; adminDashboardPage()",c);
+  assert.match(panel,/<strong>18<\/strong> viviendas en total/);
+  assert.match(panel,/<th scope="row">Pendientes<\/th><td>1<\/td>/);
+  assert.match(panel,/<details open>/);
+  vm.runInContext("decideVerification(db.verification[0].id,'approved',''); drawAdminCharts()",c);
+  const reviewed=vm.runInContext('adminDashboardPage()',c);
+  assert.match(reviewed,/<th scope="row">Aprobadas<\/th><td>1<\/td>/);
+  assert.match(reviewed,/<th scope="row">Pendientes<\/th><td>0<\/td>/);
+});
