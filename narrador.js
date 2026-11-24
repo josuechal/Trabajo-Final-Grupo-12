@@ -143,8 +143,7 @@ const prepararOpcionesDeVoz = (() => {
     const clave = [location.hash, ventana.open, titulo].join('|');
     const avisos = new Set();
     for (const cambio of cambios) {
-      const region = cambio.target.parentElement && (cambio.target.nodeType === Node.ELEMENT_NODE
-        ? cambio.target : cambio.target.parentElement).closest('[role="alert"], [role="status"], [aria-live="polite"], [aria-live="assertive"]');
+      const region = cambio.target.closest('[role="alert"], [role="status"], [aria-live="polite"], [aria-live="assertive"]');
       if (region) avisos.add(textoLegible(region));
     }
     if (clave !== vistaAnterior && titulo) {
@@ -165,6 +164,8 @@ const prepararOpcionesDeVoz = (() => {
   });
 
   if (disponible) {
+    // Algunos navegadores cargan sus voces después de la primera consulta.
+    motor.getVoices();
     document.addEventListener('focusin', evento => {
       // El control de pausa conserva la frase que la persona quiere interrumpir.
       if (evento.target.matches('#narrador-pausa, #narrador-pausa-opciones')) return;

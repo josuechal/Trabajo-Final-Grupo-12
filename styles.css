@@ -29,25 +29,49 @@
   margin-top: 12px;
 }
 
-.large-controls :is(.filters > *, .view-toggle > button, [data-favorite],
-                    #nav a[href="#favoritos"], .slots > label, #sort),
-.large-controls :is(#search-form, #filter-form, #visit-form, #reschedule-form)
-                :is(input:not([type="radio"]), select, button) {
+.header-actions {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.narrador-ajustes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 125px), 1fr));
+  gap: 12px;
+}
+
+.header-actions > button,
+.filters > :is(button, label),
+.view-toggle > button,
+.card-image > .favorite,
+.slots > label {
   min-width: 44px;
   min-height: 44px;
 }
 
-.large-controls :is(.filters, .slots, .view-toggle) {
-  flex-wrap: wrap;
-  gap: 12px;
+.view-toggle {
+  gap: 8px;
 }
 
-.large-controls .slots > label {
+.slots > label {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   padding-inline: 12px;
   cursor: pointer;
+}
+
+.large-controls :is(.filters > *, .view-toggle > button, [data-favorite],
+                    #nav a[href="#favoritos"], .slots > label, #sort),
+.large-controls :is(#search-form, #filter-form, #visit-form, #reschedule-form)
+                :is(input:not([type="radio"]), select, button) {
+  min-width: 48px;
+  min-height: 48px;
+}
+
+.large-controls :is(.filters, .slots, .view-toggle) {
+  flex-wrap: wrap;
+  gap: 12px;
 }
 
 .large-controls #reschedule-form > .field + .field {
@@ -81,4 +105,34 @@
   position: static;
   grid-area: 1 / 2;
   margin-right: 8px;
+}
+
+@media (min-width: 992px) {
+  .header {
+    max-width: 1488px;
+    padding-inline: 4.5%;
+  }
+
+  .hero,
+  footer {
+    max-width: 1368px;
+  }
+
+  .hero,
+  .content {
+    padding-inline: 3.5%;
+  }
+
+  .content {
+    max-width: 1288px;
+  }
+
+  .search-section {
+    max-width: 1248px;
+    padding-inline: 18px;
+  }
+
+  footer {
+    padding-inline: 4.5%;
+  }
 }
