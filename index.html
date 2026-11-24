@@ -18,7 +18,13 @@
   <header class="header">
     <a class="brand" href="#inicio" aria-label="Nido, inicio"><span class="brand-icon">⌂</span> nido<span class="brand-dot">.</span></a>
     <nav class="nav align-items-center" aria-label="Navegación principal" id="nav"></nav>
-    <div class="header-actions d-flex align-items-center gap-2"><button id="access" class="icon-btn" aria-label="Opciones de accesibilidad y narrador de voz" title="Accesibilidad y narrador de voz">Aa</button><button id="account" class="button small"></button></div>
+    <div class="header-actions d-flex align-items-center gap-2">
+      <button id="narrador-directo" type="button" class="button secondary small"
+              aria-keyshortcuts="Alt+N" aria-pressed="false" title="Activar o desactivar el narrador (Alt + N)">Activar narrador</button>
+      <button id="narrador-pausa" type="button" class="button secondary small" hidden>Pausar voz</button>
+      <button id="access" class="icon-btn" aria-label="Opciones de accesibilidad y narrador de voz" title="Accesibilidad y narrador de voz">Aa</button>
+      <button id="account" class="button small"></button>
+    </div>
   </header>
   <main id="main" tabindex="-1"></main>
   <footer><a class="brand" href="#inicio">⌂ nido.</a><p>Un lugar para empezar tu próxima historia.</p><span>Lima, Perú · Proyecto académico · Datos de demostración</span><button class="text-button" id="about">Acerca del sistema y privacidad</button></footer>

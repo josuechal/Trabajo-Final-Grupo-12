@@ -182,29 +182,71 @@ function bindVerification() {
   });
 }
 
+function zoomControls(targetId, subject) {
+  return `<div class="zoom-controls" role="group" aria-label="Ampliación ${subject}">
+    <button type="button" class="icon-btn" data-zoom="-1" aria-controls="${targetId}" aria-label="Alejar ${subject}" disabled>−</button>
+    <span role="status" aria-live="polite">100 %</span>
+    <button type="button" class="icon-btn" data-zoom="1" aria-controls="${targetId}" aria-label="Acercar ${subject}">+</button>
+  </div>`;
+}
+
+function bindZoom(viewport, controls) {
+  const canvas = viewport.firstElementChild;
+  const decrease = controls.querySelector('[data-zoom="-1"]');
+  const increase = controls.querySelector('[data-zoom="1"]');
+  let percent = 100;
+  controls.onclick = event => {
+    const button = event.target.closest('[data-zoom]');
+    if (!button || button.disabled) return;
+    const centerX = (viewport.scrollLeft + viewport.clientWidth / 2) / canvas.offsetWidth;
+    const centerY = (viewport.scrollTop + viewport.clientHeight / 2) / canvas.offsetHeight;
+    percent = Math.max(100, Math.min(300, percent + Number(button.dataset.zoom) * 50));
+    canvas.style.width = percent + '%';
+    canvas.style.height = percent + '%';
+    viewport.scrollLeft = centerX * canvas.offsetWidth - viewport.clientWidth / 2;
+    viewport.scrollTop = centerY * canvas.offsetHeight - viewport.clientHeight / 2;
+    viewport.dataset.zoomed = String(percent > 100);
+    controls.querySelector('[role="status"]').textContent = percent + ' %';
+    decrease.disabled = percent === 100;
+    increase.disabled = percent === 300;
+    if (button.disabled) (button === decrease ? increase : decrease).focus();
+  };
+}
+
 function galleryMarkup(p) {
-  return `<section class="property-gallery" aria-label="Fotografías de la vivienda"><div class="gallery-toolbar"><p><b>${p.photos.length} fotografías</b> · Selecciona una para ampliarla</p><div class="inline"><button class="icon-btn" data-gallery-scroll="-1" aria-label="Desplazar fotografías a la izquierda">←</button><button class="icon-btn" data-gallery-scroll="1" aria-label="Desplazar fotografías a la derecha">→</button></div></div><div class="photo-strip" id="photo-strip" tabindex="0" aria-label="Galería horizontal; desliza para ver todas las fotografías">${p.photos.map((src,i)=>`<button class="photo-tile" data-enlarge-photo="${i}" aria-label="Ampliar fotografía ${i+1} de ${p.photos.length}: ${e(p.title)}"><img src="${e(src)}" alt="${e(p.title)}: fotografía ${i+1}" ${i>1?'loading="lazy"':''}><span>${i+1} / ${p.photos.length} &nbsp; ⤢</span></button>`).join('')}</div></section>`;
+  return `<section class="property-gallery" aria-label="Fotografías de la vivienda"><div class="gallery-toolbar"><p><b>${p.photos.length} fotografías</b> · Selecciona una para ampliarla</p><div class="inline"><button class="icon-btn" data-gallery-scroll="-1" aria-label="Desplazar fotografías a la izquierda">←</button><button class="icon-btn" data-gallery-scroll="1" aria-label="Desplazar fotografías a la derecha">→</button></div></div><div class="photo-strip" id="photo-strip" tabindex="0" aria-label="Galería horizontal de fotografías. Usa las flechas para recorrerlas.">${p.photos.map((src,i)=>`<button class="photo-tile" data-enlarge-photo="${i}" aria-label="Ampliar fotografía ${i+1} de ${p.photos.length}: ${e(p.title)}"><img src="${e(src)}" alt="${e(p.title)}: fotografía ${i+1}" ${i>1?'loading="lazy"':''}><span>${i+1} / ${p.photos.length} &nbsp; ⤢</span></button>`).join('')}</div></section>`;
 }
 function bindGallery(p) {
   $$('[data-gallery-scroll]').forEach(b=>b.onclick=()=>$('#photo-strip').scrollBy({left:Number(b.dataset.galleryScroll)*$('#photo-strip').clientWidth*.8,behavior:'smooth'}));
+  const strip = $('#photo-strip');
+  strip.onkeydown = event => {
+    if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+    event.preventDefault();
+    const tiles = Array.from(strip.querySelectorAll('[data-enlarge-photo]'));
+    const index = tiles.indexOf(event.target);
+    const next = index < 0 ? (event.key === 'ArrowRight' ? 0 : tiles.length - 1)
+      : (index + (event.key === 'ArrowRight' ? 1 : -1) + tiles.length) % tiles.length;
+    tiles[next]?.focus();
+  };
   $$('[data-enlarge-photo]').forEach(b=>b.onclick=()=>openPhotoViewer(p,Number(b.dataset.enlargePhoto)));
 }
 function openPhotoViewer(p,index) {
   let current=index;
   const dialog=$('#modal');
   const draw=()=>{
-    modal(p.title,`<div class="photo-viewer"><div class="photo-stage"><button class="icon-btn viewer-prev" id="photo-prev" aria-label="Fotografía anterior">←</button><img src="${e(p.photos[current])}" alt="${e(p.title)}: fotografía ampliada ${current+1} de ${p.photos.length}"><button class="icon-btn viewer-next" id="photo-next" aria-label="Fotografía siguiente">→</button></div><p class="photo-counter" role="status" aria-live="polite">Fotografía ${current+1} de ${p.photos.length}</p><div class="photo-thumbnails" aria-label="Seleccionar fotografía">${p.photos.map((src,i)=>`<button class="${i===current?'selected':''}" data-photo-thumb="${i}" aria-label="Ver fotografía ${i+1}" aria-pressed="${i===current}"><img src="${e(src)}" alt="" loading="lazy"></button>`).join('')}</div><p class="muted">Usa las flechas ← → del teclado, selecciona una miniatura o desliza la imagen. Escape para cerrar.</p></div>`);
+    modal(p.title,`<div class="photo-viewer"><div class="photo-stage"><button class="icon-btn viewer-prev" id="photo-prev" aria-label="Fotografía anterior">←</button><div id="photo-viewport" tabindex="0" role="region" aria-label="Fotografía. Usa las flechas para desplazar la imagen ampliada."><img src="${e(p.photos[current])}" alt="${e(p.title)}: fotografía ampliada ${current+1} de ${p.photos.length}"></div><button class="icon-btn viewer-next" id="photo-next" aria-label="Fotografía siguiente">→</button></div>${zoomControls('photo-viewport','la fotografía')}<p class="photo-counter" role="status" aria-live="polite">Fotografía ${current+1} de ${p.photos.length}</p><div class="photo-thumbnails" aria-label="Seleccionar fotografía">${p.photos.map((src,i)=>`<button class="${i===current?'selected':''}" data-photo-thumb="${i}" aria-label="Ver fotografía ${i+1}" aria-pressed="${i===current}"><img src="${e(src)}" alt="" loading="lazy"></button>`).join('')}</div><p class="muted">Usa las flechas ← → del teclado, selecciona una miniatura o desliza la imagen. Escape para cerrar.</p></div>`);
     dialog.classList.add('photo-dialog');
+    bindZoom($('#photo-viewport'), $('.photo-viewer .zoom-controls'));
     $('#photo-prev').onclick=()=>move(-1);
     $('#photo-next').onclick=()=>move(1);
     $$('[data-photo-thumb]').forEach(b=>b.onclick=()=>{current=Number(b.dataset.photoThumb);draw();$(`[data-photo-thumb="${current}"]`)?.focus({preventScroll:true});});
     $('.photo-thumbnails .selected')?.scrollIntoView({block:'nearest',inline:'nearest'});
     let startX=null;
     $('.photo-stage').ontouchstart=event=>{startX=event.changedTouches[0].screenX;};
-    $('.photo-stage').ontouchend=event=>{if(startX===null)return;const delta=event.changedTouches[0].screenX-startX;if(Math.abs(delta)>55)move(delta<0?1:-1);startX=null;};
+    $('.photo-stage').ontouchend=event=>{if(startX===null || $('#photo-viewport').dataset.zoomed === 'true')return;const delta=event.changedTouches[0].screenX-startX;if(Math.abs(delta)>55)move(delta<0?1:-1);startX=null;};
   };
   const move=delta=>{const active=document.activeElement?.id;current=(current+delta+p.photos.length)%p.photos.length;draw();if(active==='photo-prev'||active==='photo-next')$('#'+active)?.focus({preventScroll:true});else $('.photo-thumbnails .selected')?.focus({preventScroll:true});};
-  const onKey=event=>{if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();move(event.key==='ArrowLeft'?-1:1);}};
+  const onKey=event=>{if(event.target.id==='photo-viewport' && event.target.dataset.zoomed==='true')return;if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();move(event.key==='ArrowLeft'?-1:1);}};
   dialog.addEventListener('keydown',onKey);
   dialog.addEventListener('close',()=>{dialog.classList.remove('photo-dialog');dialog.removeEventListener('keydown',onKey);},{once:true});
   draw();

@@ -10,6 +10,11 @@ const prepararOpcionesDeVoz = (() => {
   let lectura = 0;
   let vistaAnterior = '';
   let ultimoError = '';
+  let enPausa = false;
+  let velocidad = 1;
+  let volumen = 1;
+  const acceso = document.querySelector('#narrador-directo');
+  const pausa = document.querySelector('#narrador-pausa');
 
   function detener() {
     lectura++;
@@ -32,7 +37,7 @@ const prepararOpcionesDeVoz = (() => {
   }
 
   function hablar(texto) {
-    if (!activo || !texto.trim()) return;
+    if (!activo || enPausa || !texto.trim()) return;
     detener();
     const turno = lectura;
     const voces = motor.getVoices().filter(voz => /^es(?:-|$)/i.test(voz.lang));
@@ -45,20 +50,16 @@ const prepararOpcionesDeVoz = (() => {
       const frase = new SpeechSynthesisUtterance(partes[indice++]);
       frase.lang = voz?.lang || 'es-PE';
       if (voz) frase.voice = voz;
+      frase.rate = velocidad;
+      frase.volume = volumen;
       frase.onend = siguiente;
       frase.onerror = evento => {
         if (turno !== lectura || ['canceled', 'interrupted'].includes(evento.error)) return;
         activo = false;
         detener();
         ultimoError = 'No se pudo reproducir la voz. Revisa las voces instaladas y vuelve a activar el narrador.';
-        const control = document.querySelector('#narrador-activado');
-        if (control && ventana.open) {
-          control.checked = false;
-          document.querySelector('#narrador-leer').disabled = true;
-          document.querySelector('#narrador-estado').textContent = ultimoError;
-        } else {
-          toast(ultimoError);
-        }
+        actualizarControles();
+        if (!ventana.open || !ventana.querySelector('#narrador-estado')) toast(ultimoError);
       };
       motor.speak(frase);
     }
@@ -85,8 +86,55 @@ const prepararOpcionesDeVoz = (() => {
   }
 
   function vista() {
-    const titulo = ventana.open ? ventana.querySelector('#modal-title') : principal.querySelector('h1, h2, h3');
-    return titulo ? textoLegible(titulo) : '';
+    const zona = ventana.open ? ventana.querySelector('#modal-content') : principal;
+    const titulo = zona.querySelector('h1, h2, h3');
+    const resumen = zona.querySelector('.steps .current') || zona.querySelector('p, legend');
+    return [titulo, resumen].filter(Boolean).map(textoLegible).filter(Boolean).join('. ');
+  }
+
+  function actualizarControles() {
+    acceso.setAttribute('aria-pressed', String(activo));
+    acceso.textContent = activo ? 'Desactivar narrador' : 'Activar narrador';
+    pausa.hidden = !activo;
+    pausa.textContent = enPausa ? 'Reanudar voz' : 'Pausar voz';
+    const interruptor = ventana.querySelector('#narrador-activado');
+    if (!interruptor) return;
+    interruptor.checked = activo;
+    ventana.querySelector('#narrador-leer').disabled = !activo;
+    const pausaOpciones = ventana.querySelector('#narrador-pausa-opciones');
+    pausaOpciones.disabled = !activo;
+    pausaOpciones.textContent = pausa.textContent;
+    ventana.querySelector('#narrador-estado').textContent = ultimoError;
+  }
+
+  function activar(encender) {
+    if (!disponible) {
+      toast('Este navegador no ofrece síntesis de voz. Puedes usar el lector de pantalla de tu dispositivo.');
+      return;
+    }
+    activo = encender;
+    if (enPausa) motor.resume();
+    enPausa = false;
+    ultimoError = '';
+    actualizarControles();
+    if (!activo) {
+      detener();
+      return;
+    }
+    const resumen = vista();
+    vistaAnterior = [location.hash, ventana.open, resumen].join('|');
+    hablar('Narrador activado. ' + resumen);
+  }
+
+  function alternarPausa() {
+    if (!activo) return;
+    enPausa = !enPausa;
+    if (enPausa) motor.pause();
+    else {
+      motor.resume();
+      if (!motor.speaking) hablar(vista());
+    }
+    actualizarControles();
   }
 
   function anunciarCambios(cambios) {
@@ -95,16 +143,31 @@ const prepararOpcionesDeVoz = (() => {
     const clave = [location.hash, ventana.open, titulo].join('|');
     const avisos = new Set();
     for (const cambio of cambios) {
-      const region = cambio.target.closest('[role="alert"], #toast');
+      const region = cambio.target.parentElement && (cambio.target.nodeType === Node.ELEMENT_NODE
+        ? cambio.target : cambio.target.parentElement).closest('[role="alert"], [role="status"], [aria-live="polite"], [aria-live="assertive"]');
       if (region) avisos.add(textoLegible(region));
     }
-    if (clave !== vistaAnterior && titulo) avisos.add(titulo);
+    if (clave !== vistaAnterior && titulo) {
+      if (enPausa) detener();
+      avisos.add(titulo);
+    }
     vistaAnterior = clave;
     if (avisos.size) hablar([...avisos].filter(Boolean).join('. '));
   }
 
+  acceso.addEventListener('click', () => activar(!activo));
+  pausa.addEventListener('click', alternarPausa);
+  document.addEventListener('keydown', evento => {
+    if (evento.defaultPrevented || evento.isComposing || !evento.altKey || evento.ctrlKey ||
+        evento.metaKey || evento.shiftKey || evento.key.toLowerCase() !== 'n') return;
+    evento.preventDefault();
+    if (!evento.repeat) activar(!activo);
+  });
+
   if (disponible) {
     document.addEventListener('focusin', evento => {
+      // El control de pausa conserva la frase que la persona quiere interrumpir.
+      if (evento.target.matches('#narrador-pausa, #narrador-pausa-opciones')) return;
       if (activo && evento.target.matches('a, button, input, select, textarea, [tabindex="0"], summary')) {
         hablar(descripcion(evento.target));
       }
@@ -135,28 +198,38 @@ const prepararOpcionesDeVoz = (() => {
       return;
     }
     seccion.insertAdjacentHTML('beforeend', `
-      <label class="chip"><input type="checkbox" id="narrador-activado"> Activar narrador</label>
-      <p>Al navegar con Tab, escucharás los nombres de los controles. Para escuchar el contenido de la página, elige «Leer página». Pulsa Escape para detener la lectura.</p>
-      <button class="button secondary" type="button" id="narrador-leer">Leer página</button>
+      <label class="chip"><input type="checkbox" id="narrador-activado" aria-keyshortcuts="Alt+N"> Activar narrador</label>
+      <p><kbd>Alt</kbd> + <kbd>N</kbd> activa o desactiva la voz desde cualquier pantalla. Usa Tab para escuchar los controles y Escape para detener la lectura.</p>
+      <div class="narrador-ajustes">
+        <label class="field"><span>Velocidad de lectura</span><select id="narrador-velocidad">
+          <option value="0.75">Lenta (0,75×)</option><option value="1">Normal (1×)</option>
+          <option value="1.25">Rápida (1,25×)</option><option value="1.5">Muy rápida (1,5×)</option>
+        </select></label>
+        <label class="field"><span>Volumen</span><select id="narrador-volumen">
+          <option value="0.25">25 %</option><option value="0.5">50 %</option>
+          <option value="0.75">75 %</option><option value="1">100 %</option>
+        </select></label>
+        <button class="button secondary" type="button" id="narrador-leer">Leer página</button>
+        <button class="button secondary" type="button" id="narrador-pausa-opciones">Pausar voz</button>
+      </div>
       <p id="narrador-estado" role="status"></p>`);
     const interruptor = seccion.querySelector('#narrador-activado');
     const boton = seccion.querySelector('#narrador-leer');
-    const estado = seccion.querySelector('#narrador-estado');
-    interruptor.checked = activo;
-    boton.disabled = !activo;
-    estado.textContent = ultimoError;
-    interruptor.onchange = () => {
-      activo = interruptor.checked;
-      boton.disabled = !activo;
-      estado.textContent = ultimoError = '';
-      if (activo) {
-        vistaAnterior = [location.hash, ventana.open, vista()].join('|');
-        hablar('Narrador activado. Usa Tab para recorrer los controles.');
-      } else {
-        detener();
-      }
-    };
+    const ritmo = seccion.querySelector('#narrador-velocidad');
+    const nivel = seccion.querySelector('#narrador-volumen');
+    ritmo.value = String(velocidad);
+    nivel.value = String(volumen);
+    ritmo.onchange = () => { velocidad = Number(ritmo.value); };
+    nivel.onchange = () => { volumen = Number(nivel.value); };
+    interruptor.onchange = () => activar(interruptor.checked);
+    seccion.querySelector('#narrador-pausa-opciones').onclick = alternarPausa;
+    actualizarControles();
     boton.onclick = () => {
+      if (enPausa) {
+        motor.resume();
+        enPausa = false;
+        actualizarControles();
+      }
       ventana.close();
       principal.focus({ preventScroll: true });
       // La lectura solicitada ya incluye el título anunciado al cerrar la ventana.
