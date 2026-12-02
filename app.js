@@ -108,9 +108,15 @@ function controlFocusSelector(control) {
   return control.matches('a[href]') ? `a[href="${CSS.escape(control.getAttribute('href'))}"]` : '';
 }
 
+let ownerDashboardCharts = [];
+function clearOwnerDashboardCharts() {
+  for (const chart of ownerDashboardCharts) chart.destroy();
+  ownerDashboardCharts = [];
+}
+
 function render(){
   const focusSelector = controlFocusSelector(document.activeElement);
-  clearAdminCharts();header();const route=location.hash.slice(1)||'inicio';if(route.startsWith('vivienda/')){$('#main').innerHTML=`<section class="content"><a href="#explorar" class="text-button">← Volver a resultados</a><div id="property-page"></div></section>`;detailPage(route.split('/')[1]);}else if(route==='explorar')$('#main').innerHTML=explore();else if(route==='favoritos')$('#main').innerHTML=`<section class="content"><div class="section-heading"><div><span class="eyebrow">TUS POSIBILIDADES</span><h1>Espacios que te gustan</h1><p>Guarda hoy. Decide con calma.</p></div></div>${propertyGrid(db.properties.filter(p=>favorites().includes(p.id)))||empty('Tu lista empieza aquí',user()?'Guarda las viviendas que te gustan con el corazón.':'Ingresa para guardar tus favoritos en este navegador.')}</section>`;else if(route==='verificacion')$('#main').innerHTML=verificationPage();else if(route==='administracion')$('#main').innerHTML=adminDashboardPage();else if(route==='solicitudes')$('#main').innerHTML=adminRequestsPage();else if(route==='panel')$('#main').innerHTML=dashboard();else if(route==='actividad')$('#main').innerHTML=activity();else $('#main').innerHTML=home();bind();if(route==='administracion' && isAdmin())drawAdminCharts();compareBar();$('#sort')&&($('#sort').value=filters.sort);
+  clearAdminCharts();clearOwnerDashboardCharts();header();const route=location.hash.slice(1)||'inicio';if(route.startsWith('vivienda/')){$('#main').innerHTML=`<section class="content"><a href="#explorar" class="text-button">← Volver a resultados</a><div id="property-page"></div></section>`;detailPage(route.split('/')[1]);}else if(route==='explorar')$('#main').innerHTML=explore();else if(route==='favoritos')$('#main').innerHTML=`<section class="content"><div class="section-heading"><div><span class="eyebrow">TUS POSIBILIDADES</span><h1>Espacios que te gustan</h1><p>Guarda hoy. Decide con calma.</p></div></div>${propertyGrid(db.properties.filter(p=>favorites().includes(p.id)))||empty('Tu lista empieza aquí',user()?'Guarda las viviendas que te gustan con el corazón.':'Ingresa para guardar tus favoritos en este navegador.')}</section>`;else if(route==='verificacion')$('#main').innerHTML=verificationPage();else if(route==='administracion')$('#main').innerHTML=adminDashboardPage();else if(route==='solicitudes')$('#main').innerHTML=adminRequestsPage();else if(route==='panel')$('#main').innerHTML=dashboard();else if(route==='actividad')$('#main').innerHTML=activity();else $('#main').innerHTML=home();bind();if(route==='administracion' && isAdmin()){bindAdminDashboard();drawAdminCharts();} else if(route==='panel' && isOwner()){drawOwnerDashboardCharts();}compareBar();$('#sort')&&($('#sort').value=filters.sort);
   if (focusSelector) ($(focusSelector) || $('#main')).focus({preventScroll: true});
 }
 function bind(){
@@ -278,7 +284,257 @@ if($('#activity-login'))$('#activity-login').onclick=()=>auth();$$('[data-thread
   });
   $$('[data-calendar]').forEach(b=>b.onclick=()=>{const v=db.visits.find(x=>x.id===b.dataset.calendar);const start=new Date(v.date+'T'+v.slot.split(' ')[1]+':00');const fmt=d=>d.toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z/,'Z');const title=(property(v.property)?.title||'Vivienda').replace(/[\n\r,;]/g,' ');download('visita-nido.ics',`BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Nido//Visitas//ES\r\nBEGIN:VEVENT\r\nUID:${v.id}@nido.local\r\nDTSTAMP:${fmt(new Date())}\r\nDTSTART:${fmt(start)}\r\nDTEND:${fmt(new Date(+start+3600000))}\r\nSUMMARY:Visita Nido - ${title}\r\nBEGIN:VALARM\r\nTRIGGER:-PT1H\r\nACTION:DISPLAY\r\nDESCRIPTION:Recordatorio de visita\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`,'text/calendar');});$$('[data-alert]').forEach(b=>b.onclick=()=>{filters={...db.alerts.find(a=>a.id===b.dataset.alert).filters};location.hash='explorar';});$$('[data-alert-delete]').forEach(b=>b.onclick=()=>{db.alerts=db.alerts.filter(a=>a.id!==b.dataset.alertDelete||a.user!==currentId);save();render();});$$('[data-rental-complete]').forEach(b=>b.onclick=()=>{const r=db.rentals.find(r=>r.id===b.dataset.rentalComplete&&r.owner===currentId);if(!r)return;r.status='completed';r.completed=Date.now();const p=property(r.property);if(p)p.status='rented';save();render();toast('Alquiler de demostración registrado como concretado.');});$$('[data-rental-cancel]').forEach(b=>b.onclick=()=>{const r=db.rentals.find(r=>r.id===b.dataset.rentalCancel&&r.owner===currentId);if(!r)return;r.status='cancelled';r.refund='Devolución simulada registrada; sin movimiento de dinero';const p=property(r.property);if(p){p.status='active';p.updated=Date.now();}save();render();toast('Cancelación y devolución simuladas registradas.');});$$('[data-review]').forEach(b=>b.onclick=()=>reviewForm(db.rentals.find(r=>r.id===b.dataset.review)));}
 function reviewForm(r){if(!r||r.status!=='completed'||![r.owner,r.tenant].includes(currentId))return;const existing=db.reviews.find(x=>x.rental===r.id&&x.author===currentId);if(existing&&Date.now()-existing.created>14*86400000){toast('Esta reseña ya no puede editarse: pasaron 14 días.');return;}modal(existing?'Editar reseña':'Comparte tu experiencia',`<form id="review-form">${selectField('Calificación','rating',[[5,'5 · Excelente'],[4,'4 · Buena'],[3,'3 · Regular'],[2,'2 · Mala'],[1,'1 · Muy mala']],existing?.rating||5)}<label class="field"><span>Tu reseña</span><textarea name="text" required maxlength="1000">${e(existing?.text||'')}</textarea></label><p>Podrás editarla durante los primeros 14 días.</p><div class="form-actions"><button class="button">Guardar reseña</button></div></form>`);$('#review-form').onsubmit=event=>{event.preventDefault();const f=Object.fromEntries(new FormData(event.target));if(!f.text.trim())return;const values={rating:Number(f.rating),text:f.text.trim()};if(existing)Object.assign(existing,values);else db.reviews.push({id:uid(),rental:r.id,author:currentId,target:currentId===r.owner?r.tenant:r.owner,created:Date.now(),...values});save();closeModal();render();toast('Reseña guardada.');};}
-function dashboard(){if(!isOwner())return `<section class="content">${empty('Un espacio para propietarios','Ingresa como propietario para publicar y gestionar tus viviendas.')}<button class="button" id="owner-login">Ingresar como propietario</button></section>`;const items=db.properties.filter(p=>p.owner===currentId);for(const p of items)if(p.status==='active'&&Date.now()-p.updated>=30*86400000)p.status='paused';save();const views=items.reduce((s,p)=>s+p.views,0),contacts=items.reduce((s,p)=>s+p.contacts,0);const visits=db.visits.filter(v=>v.owner===currentId);return `<section class="content"><div class="section-heading"><div><span class="eyebrow">TU ESPACIO DE GESTIÓN</span><h1>Hola, ${e(user().name.split(' ')[0])}. Hagamos lugar.</h1><p>Tus anuncios y tus próximos inquilinos, en un solo lugar.</p></div><button class="button" id="new-property">＋ Publicar vivienda</button></div>${!user().verified?'<div class="notice">Tu identidad está pendiente de verificación. <button class="text-button" id="panel-verify">Ver opciones</button></div>':'<div class="notice">${e(verificationBadge(user()))}. Publicación básica gratuita.</div>'}<div class="stats"><div class="stat"><span>Anuncios activos</span><strong>${items.filter(p=>p.status==='active').length}</strong><span>De ${items.length} publicaciones</span></div><div class="stat"><span>Vistas de fichas</span><strong>${views}</strong><span>Actividad local acumulada</span></div><div class="stat"><span>Conversaciones</span><strong>${contacts}</strong><span>Interesados en tus viviendas</span></div><div class="stat"><span>Visitas pendientes</span><strong>${visits.filter(v=>v.status==='pending').length}</strong><a class="text-button" href="#actividad">Ver agenda ↗</a></div></div><div class="section-heading"><div><h2>Tus publicaciones</h2><p>Los anuncios sin actualización durante 30 días se pausan automáticamente.</p></div></div><div class="box table-wrap"><table><thead><tr><th>Vivienda</th><th>Alquiler</th><th>Estado</th><th>Vistas / contactos</th><th>Acciones</th></tr></thead><tbody>${items.map(p=>`<tr><td><a href="#vivienda/${p.id}"><b>${e(p.title)}</b></a><p class="muted">${e(p.district)}</p></td><td>${money(p.price)}</td><td><span class="tag soft">${statusLabel[p.status]}</span></td><td>${p.views} / ${p.contacts}</td><td><div class="inline"><button class="text-button" data-edit="${p.id}">Editar</button>${['active','paused'].includes(p.status)?`<button class="text-button" data-toggle="${p.id}">${p.status==='active'?'Pausar':'Confirmar disponible'}</button>`:''}<button class="text-button" data-delete="${p.id}">Eliminar</button></div></td></tr>`).join('')||'<tr><td colspan="5">Aún no tienes publicaciones. Crea tu primer anuncio.</td></tr>'}</tbody></table></div><div class="why"><div><span class="eyebrow">INFORMACIÓN QUE AYUDA</span><h2>Más claridad.<br>Mejores conexiones.</h2></div><div><h3>Tu tasa de contacto</h3><p>${views?Math.round(contacts/views*100):0} % de vistas generaron una conversación. Las métricas reflejan únicamente la actividad de este navegador.</p></div><div><h3>Una mejora para hoy</h3><p>${contacts===0?'Revisa que tus fotografías muestren todos los ambientes y detalla los servicios incluidos.':'Responde las consultas y confirma las visitas pendientes para facilitar el siguiente paso.'} No hay una muestra suficiente de anuncios similares para una comparación fiable.</p></div></div></section>`;}
+
+function dashboard() {
+  if (!isOwner()) return '<section class="content">' + empty('Un espacio para propietarios', 'Ingresa como propietario para publicar y gestionar tus viviendas.') + '<button class="button" id="owner-login">Ingresar como propietario</button></section>';
+
+  const ownerId = currentId;
+  const items = db.properties.filter(item => item.owner === ownerId);
+  let changedByExpiry = false;
+  for (const item of items) {
+    if (item.status === 'active' && Date.now() - Number(item.updated || 0) >= 30 * 86400000) {
+      item.status = 'paused';
+      changedByExpiry = true;
+    }
+  }
+  if (changedByExpiry) save();
+
+  const activeItems = items.filter(item => item.status === 'active');
+  const views = items.reduce((sum, item) => sum + (Number(item.views) || 0), 0);
+  const contacts = items.reduce((sum, item) => sum + (Number(item.contacts) || 0), 0);
+  const visits = db.visits.filter(visit => visit.owner === ownerId);
+  const pendingVisits = visits.filter(visit => visit.status === 'pending').length;
+  const confirmedVisits = visits.filter(visit => visit.status === 'confirmed').length;
+  const unreadMessages = db.messages
+    .filter(thread => thread.owner === ownerId)
+    .reduce((sum, thread) => sum + thread.entries.filter(message => message.author !== ownerId && !message.read).length, 0);
+  const reviews = db.reviews.filter(review => review.target === ownerId);
+  const averageRating = reviews.length
+    ? (reviews.reduce((sum, review) => sum + (Number(review.rating) || 0), 0) / reviews.length).toFixed(1)
+    : '';
+  const contactRate = views ? Math.round(contacts / views * 100) : 0;
+  const listedRent = activeItems.reduce((sum, item) => sum + (Number(item.price) || 0), 0);
+  const firstName = e(user().name.split(' ')[0]);
+  const openedAt = new Date().toLocaleDateString('es-PE', {weekday:'long', day:'numeric', month:'long'});
+  const verificationNote = user().verified
+    ? '<div class="owner-verified"><span class="owner-verified-mark" aria-hidden="true">✓</span><span><strong>' + e(verificationBadge(user())) + '</strong><small>Tu cuenta puede publicar anuncios en este prototipo.</small></span><a href="#verificacion">Ver estado</a></div>'
+    : '<div class="notice">Tu identidad está pendiente de verificación. <button class="text-button" id="panel-verify">Ver opciones</button></div>';
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const upcomingVisits = visits
+    .filter(visit => ['pending', 'confirmed'].includes(visit.status))
+    .filter(visit => {
+      const date = new Date(String(visit.date) + 'T12:00:00');
+      return !Number.isNaN(date.getTime()) && date >= today;
+    })
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.slot).localeCompare(String(b.slot)))
+    .slice(0, 5);
+  const visitDateLabel = value => {
+    const date = new Date(String(value) + 'T12:00:00');
+    return Number.isNaN(date.getTime()) ? e(value) : date.toLocaleDateString('es-PE', {weekday:'short', day:'numeric', month:'short'});
+  };
+
+  const rankedItems = [...items]
+    .sort((a, b) => (Number(b.views) || 0) - (Number(a.views) || 0) ||
+                    (Number(b.contacts) || 0) - (Number(a.contacts) || 0))
+    .slice(0, 8);
+  const hasInterestActivity = rankedItems.some(item => (Number(item.views) || 0) > 0 || (Number(item.contacts) || 0) > 0);
+  const interestRows = rankedItems.map(item => {
+    const propertyViews = Number(item.views) || 0;
+    const propertyContacts = Number(item.contacts) || 0;
+    return '<tr data-owner-row data-views="' + propertyViews + '" data-contacts="' + propertyContacts + '"><th scope="row">' + e(item.title) + '</th><td>' + propertyViews + '</td><td>' + propertyContacts + '</td></tr>';
+  }).join('') || '<tr><td colspan="3">Todavía no tienes anuncios.</td></tr>';
+
+  const visitGroups = [
+    ['Por confirmar', visits.filter(visit => visit.status === 'pending').length],
+    ['Confirmadas', visits.filter(visit => visit.status === 'confirmed').length],
+    ['Realizadas', visits.filter(visit => visit.status === 'completed').length],
+    ['Canceladas o rechazadas', visits.filter(visit => ['cancelled', 'rejected'].includes(visit.status)).length]
+  ];
+  const visitRows = visitGroups.map(([label, count]) =>
+    '<tr data-owner-row data-count="' + count + '"><th scope="row">' + e(label) + '</th><td>' + count + '</td></tr>'
+  ).join('');
+  const portfolioGroups = [
+    ['Activas', items.filter(item => item.status === 'active').length],
+    ['Pausadas', items.filter(item => item.status === 'paused').length],
+    ['Con separación', items.filter(item => item.status === 'reserved').length],
+    ['Alquiladas', items.filter(item => item.status === 'rented').length]
+  ];
+  const portfolioRows = portfolioGroups.map(([label, count]) =>
+    '<tr data-owner-row data-count="' + count + '"><th scope="row">' + e(label) + '</th><td>' + count + '</td></tr>'
+  ).join('');
+
+  const statusText = status => e(statusLabel[status] || status);
+  const listingRows = [...items]
+    .sort((a, b) => Number(b.contacts || 0) - Number(a.contacts || 0) || Number(b.views || 0) - Number(a.views || 0))
+    .map(item => {
+      const toggle = ['active', 'paused'].includes(item.status)
+        ? '<button class="text-button" data-toggle="' + e(item.id) + '">' + (item.status === 'active' ? 'Pausar' : 'Activar') + '</button>'
+        : '';
+      return '<tr><td><a class="owner-listing-title" href="#vivienda/' + encodeURIComponent(item.id) + '">' + e(item.title) + '</a><small>' + e(item.district) + ' · ' + e(item.type) + '</small></td><td>' + money(item.price) + '<small>por mes</small></td><td><span class="owner-status owner-status-' + e(item.status) + '">' + statusText(item.status) + '</span></td><td>' + (Number(item.views) || 0).toLocaleString('es-PE') + '</td><td>' + (Number(item.contacts) || 0).toLocaleString('es-PE') + '</td><td><div class="owner-row-actions"><button class="text-button" data-edit="' + e(item.id) + '">Editar</button>' + toggle + '<button class="text-button" data-delete="' + e(item.id) + '">Eliminar</button></div></td></tr>';
+    }).join('') || '<tr><td colspan="6">Todavía no tienes publicaciones. Publica tu primer anuncio para empezar.</td></tr>';
+
+  const upcomingMarkup = upcomingVisits.map(visit => {
+    const home = property(visit.property);
+    const tenant = db.users.find(person => person.id === visit.tenant);
+    return '<li class="owner-visit-item"><span class="owner-visit-date">' + visitDateLabel(visit.date) + '<small>' + e(visit.slot || '') + '</small></span><span class="owner-visit-info"><strong>' + e(home?.title || 'Anuncio eliminado') + '</strong><small>' + e(tenant?.name || 'Interesado') + ' · ' + statusText(visit.status) + '</small></span></li>';
+  }).join('') || '<li class="owner-empty-row">No tienes visitas futuras por atender. Las solicitudes nuevas aparecerán aquí.</li>';
+
+  let insight;
+  if (pendingVisits) insight = 'Tienes ' + pendingVisits + ' ' + (pendingVisits === 1 ? 'solicitud de visita' : 'solicitudes de visita') + ' por revisar. Confirma o rechaza desde Mi actividad.';
+  else if (!views) insight = 'Aún no hay vistas registradas. Revisa que tus anuncios estén activos y comparte sus fichas con personas interesadas.';
+  else if (!contacts) insight = 'Tus anuncios acumulan ' + views.toLocaleString('es-PE') + ' vistas, pero todavía no registran conversaciones. Completa las fotos y los servicios de cada ficha.';
+  else insight = 'Tus anuncios convierten el ' + contactRate + ' % de las vistas en contactos. Mantén al día tus horarios y responde los mensajes nuevos.';
+
+  const ratingValue = averageRating ? averageRating + ' / 5' : '—';
+  const ratingDetail = reviews.length ? reviews.length + (reviews.length === 1 ? ' reseña recibida' : ' reseñas recibidas') : 'Aún no tienes reseñas';
+  const template = `<section class="content owner-dashboard" id="owner-dashboard">
+    <div class="owner-hero">
+      <div class="owner-hero-copy"><span class="owner-kicker">PANEL DE PROPIETARIA</span><h1>Hola, %%FIRST_NAME%%.</h1><p>Este es el resumen de tus anuncios, consultas y visitas.</p><div class="owner-hero-meta"><span>Datos de este navegador</span><span>Actualizado %%OPENED_AT%%</span></div></div>
+      <div class="owner-hero-actions"><button class="button owner-primary-action" id="new-property">＋ Publicar vivienda</button><a href="#actividad" class="owner-secondary-action">Agenda y mensajes <span aria-hidden="true">↗</span></a></div>
+      <div class="owner-hero-orbit" aria-hidden="true"></div>
+    </div>
+    %%VERIFICATION%%
+    <div class="owner-kpi-grid" aria-label="Resumen de actividad">
+      <article class="owner-kpi owner-kpi-green"><span>Anuncios activos</span><strong>%%ACTIVE_COUNT%%</strong><small>de %%TOTAL_COUNT%% publicaciones</small></article>
+      <article class="owner-kpi owner-kpi-blue"><span>Vistas de tus fichas</span><strong>%%VIEWS%%</strong><small>Acumuladas en este navegador</small></article>
+      <article class="owner-kpi owner-kpi-lilac"><span>Contactos recibidos</span><strong>%%CONTACTS%%</strong><small>Consultas asociadas a tus anuncios</small></article>
+      <article class="owner-kpi owner-kpi-amber"><span>Visitas por confirmar</span><strong>%%PENDING_VISITS%%</strong><small>%%CONFIRMED_VISITS%% visitas confirmadas</small></article>
+    </div>
+    <div class="owner-submetrics" aria-label="Indicadores complementarios">
+      <div><span>Vistas que generan contacto</span><strong>%%CONTACT_RATE%% %</strong></div>
+      <div><span>Suma mensual anunciada <small>(no equivale a ingreso recibido)</small></span><strong>%%LISTED_RENT%%</strong></div>
+      <div><span>Mensajes nuevos</span><strong>%%UNREAD_MESSAGES%%</strong></div>
+      <div><span>Calificación</span><strong>%%RATING_VALUE%%</strong><small>%%RATING_DETAIL%%</small></div>
+    </div>
+    <div class="owner-section-heading"><div><span class="owner-kicker owner-kicker-dark">LECTURA DE TUS ANUNCIOS</span><h2>¿Qué está ocurriendo?</h2><p>Indicadores calculados con la actividad guardada localmente.</p></div><a href="#actividad" class="owner-inline-link">Abrir mi actividad ↗</a></div>
+    <div class="owner-chart-grid">
+      <article class="owner-card owner-chart-card" data-owner-chart="interest" aria-labelledby="owner-interest-title">
+        <div class="owner-card-heading"><div><span class="owner-card-kicker">INTERÉS POR PUBLICACIÓN</span><h3 id="owner-interest-title">Vistas y contactos</h3></div><span class="owner-card-mark owner-mark-green" aria-hidden="true">↗</span></div>
+        <p class="owner-card-description">Tus anuncios con más actividad. Se muestran hasta ocho viviendas.</p>
+        <div class="owner-plot" hidden><canvas aria-hidden="true"></canvas></div>
+        %%INTEREST_EMPTY%%
+        <details><summary>Consultar datos en tabla</summary><div class="table-wrap"><table class="owner-data-table" aria-labelledby="owner-interest-title"><thead><tr><th scope="col">Vivienda</th><th scope="col">Vistas</th><th scope="col">Contactos</th></tr></thead><tbody>%%INTEREST_ROWS%%</tbody></table></div></details>
+      </article>
+      <article class="owner-card owner-chart-card" data-owner-chart="visits" aria-labelledby="owner-visits-title">
+        <div class="owner-card-heading"><div><span class="owner-card-kicker">AGENDA</span><h3 id="owner-visits-title">Estado de las visitas</h3></div><span class="owner-card-mark owner-mark-amber" aria-hidden="true">◷</span></div>
+        <p class="owner-card-description">Solicitudes, confirmaciones y visitas realizadas.</p>
+        <div class="owner-plot" hidden><canvas aria-hidden="true"></canvas></div>
+        %%VISIT_EMPTY%%
+        <details><summary>Consultar datos en tabla</summary><div class="table-wrap"><table class="owner-data-table" aria-labelledby="owner-visits-title"><thead><tr><th scope="col">Estado</th><th scope="col">Cantidad</th></tr></thead><tbody>%%VISIT_ROWS%%</tbody></table></div></details>
+      </article>
+      <article class="owner-card owner-chart-card" data-owner-chart="portfolio" aria-labelledby="owner-portfolio-title">
+        <div class="owner-card-heading"><div><span class="owner-card-kicker">PORTAFOLIO</span><h3 id="owner-portfolio-title">Estado de publicaciones</h3></div><span class="owner-card-mark owner-mark-blue" aria-hidden="true">⌂</span></div>
+        <p class="owner-card-description">Cuántos anuncios están activos, pausados o alquilados.</p>
+        <div class="owner-plot" hidden><canvas aria-hidden="true"></canvas></div>
+        %%PORTFOLIO_EMPTY%%
+        <details><summary>Consultar datos en tabla</summary><div class="table-wrap"><table class="owner-data-table" aria-labelledby="owner-portfolio-title"><thead><tr><th scope="col">Estado</th><th scope="col">Cantidad</th></tr></thead><tbody>%%PORTFOLIO_ROWS%%</tbody></table></div></details>
+      </article>
+    </div>
+    <div class="owner-secondary-grid">
+      <section class="owner-card owner-agenda" aria-labelledby="owner-agenda-title">
+        <div class="owner-card-heading"><div><span class="owner-card-kicker">PRÓXIMOS PASOS</span><h3 id="owner-agenda-title">Próximas visitas</h3></div><a href="#actividad" class="owner-inline-link">Ver agenda ↗</a></div>
+        <ul class="owner-visit-list">%%UPCOMING_VISITS%%</ul>
+      </section>
+      <section class="owner-card owner-insight" aria-labelledby="owner-insight-title">
+        <div class="owner-card-heading"><div><span class="owner-card-kicker">RECOMENDACIÓN BASADA EN TUS DATOS</span><h3 id="owner-insight-title">Una acción útil</h3></div><span class="owner-card-mark owner-mark-lilac" aria-hidden="true">✦</span></div>
+        <p>%%INSIGHT%%</p>
+        <div class="owner-quick-links">
+          <a href="#actividad"><span class="owner-quick-icon">01</span><span><strong>Mensajes y visitas</strong><small>%%UNREAD_MESSAGES%% mensajes nuevos · %%PENDING_VISITS%% visitas por confirmar</small></span></a>
+          <a href="#verificacion"><span class="owner-quick-icon">02</span><span><strong>Estado de verificación</strong><small>%%VERIFICATION_STATUS%%</small></span></a>
+        </div>
+      </section>
+    </div>
+    <section class="owner-card owner-listings" aria-labelledby="owner-listings-title">
+      <div class="owner-section-heading owner-listings-heading"><div><span class="owner-card-kicker">GESTIÓN DE ANUNCIOS</span><h2 id="owner-listings-title">Tus publicaciones</h2><p>Las publicaciones sin actualizar durante 30 días se pausan automáticamente.</p></div><span class="owner-listing-count">%%TOTAL_COUNT%% viviendas</span></div>
+      <div class="table-wrap"><table class="owner-listings-table"><thead><tr><th scope="col">Vivienda</th><th scope="col">Alquiler</th><th scope="col">Estado</th><th scope="col">Vistas</th><th scope="col">Contactos</th><th scope="col">Acciones</th></tr></thead><tbody>%%LISTING_ROWS%%</tbody></table></div>
+      <p class="owner-footnote">Las métricas son locales y no representan estadísticas de un servicio central.</p>
+    </section>
+  </section>`;
+  const values = {
+    FIRST_NAME:firstName,
+    OPENED_AT:e(openedAt),
+    VERIFICATION:verificationNote,
+    ACTIVE_COUNT:String(activeItems.length),
+    TOTAL_COUNT:String(items.length),
+    VIEWS:views.toLocaleString('es-PE'),
+    CONTACTS:contacts.toLocaleString('es-PE'),
+    PENDING_VISITS:String(pendingVisits),
+    CONFIRMED_VISITS:String(confirmedVisits),
+    CONTACT_RATE:String(contactRate),
+    LISTED_RENT:money(listedRent),
+    UNREAD_MESSAGES:String(unreadMessages),
+    RATING_VALUE:ratingValue,
+    RATING_DETAIL:e(ratingDetail),
+    INTEREST_ROWS:interestRows,
+    INTEREST_EMPTY:hasInterestActivity ? '' : '<p class="owner-chart-empty">Todavía no hay vistas o contactos en las fichas. Los datos aparecerán cuando las personas exploren tus anuncios.</p>',
+    VISIT_ROWS:visitRows,
+    PORTFOLIO_ROWS:portfolioRows,
+    VISIT_EMPTY:visits.length ? '' : '<p class="owner-chart-empty">Todavía no hay visitas registradas.</p>',
+    PORTFOLIO_EMPTY:items.length ? '' : '<p class="owner-chart-empty">Cuando publiques una vivienda, verás aquí su estado.</p>',
+    UPCOMING_VISITS:upcomingMarkup,
+    INSIGHT:e(insight),
+    VERIFICATION_STATUS:user().verified ? 'Cuenta habilitada para publicar' : 'Completa la revisión para publicar',
+    LISTING_ROWS:listingRows
+  };
+  return template.replace(/%%[A-Z_]+%%/g, token => values[token.slice(2, -2)] ?? '');
+}
+
+function drawOwnerDashboardCharts() {
+  if (typeof Chart !== 'function') return;
+  const palette = ['#3d7655', '#83a873', '#d4a445', '#7290b0', '#9687bd', '#cc826c'];
+  for (const card of $$('#owner-dashboard .owner-chart-card')) {
+    const plot = $('.owner-plot', card);
+    const canvas = $('canvas', plot);
+    if (!plot || !canvas || !canvas.getContext('2d')) continue;
+    const rows = $$('tbody tr[data-owner-row]', card);
+    if (!rows.length) continue;
+
+    let type = 'doughnut';
+    let labels = [];
+    let datasets = [];
+    if (card.dataset.ownerChart === 'interest') {
+      if (!rows.some(row => Number(row.dataset.views) > 0 || Number(row.dataset.contacts) > 0)) continue;
+      type = 'bar';
+      labels = rows.map(row => row.querySelector('th').textContent.trim());
+      datasets = [
+        {label:'Vistas', data:rows.map(row => Number(row.dataset.views) || 0), backgroundColor:'#7193b2', borderRadius:5, maxBarThickness:18},
+        {label:'Contactos', data:rows.map(row => Number(row.dataset.contacts) || 0), backgroundColor:'#4f8159', borderRadius:5, maxBarThickness:18}
+      ];
+    } else {
+      labels = rows.map(row => row.querySelector('th').textContent.trim());
+      const data = rows.map(row => Number(row.dataset.count) || 0);
+      if (!data.reduce((sum, count) => sum + count, 0)) continue;
+      datasets = [{label:'Cantidad', data, backgroundColor:palette, borderColor:'#fff', borderWidth:3, hoverOffset:5}];
+    }
+
+    const chart = new Chart(canvas, {
+      type,
+      data:{labels, datasets},
+      options:{
+        responsive:true, maintainAspectRatio:false, animation:false,
+        indexAxis:type === 'bar' ? 'y' : 'x',
+        scales:type === 'bar' ? {
+          x:{beginAtZero:true, ticks:{precision:0, color:'#617066'}, grid:{color:'#e7ece4'}},
+          y:{grid:{display:false}, ticks:{color:'#405249', autoSkip:false}}
+        } : {},
+        cutout:type === 'doughnut' ? '68%' : undefined,
+        plugins:{
+          legend:{display:true, position:'bottom', labels:{usePointStyle:true, boxWidth:8, padding:13, color:'#405249'}},
+          tooltip:{callbacks:{label:context => {
+            const parsed = context.parsed;
+            const value = typeof parsed === 'object' ? (parsed.x ?? parsed.y ?? 0) : parsed;
+            return context.label + ': ' + value;
+          }}}
+        }
+      }
+    });
+    ownerDashboardCharts.push(chart);
+    plot.hidden = false;
+  }
+}
+
 function bindDashboard(){if($('#owner-login'))$('#owner-login').onclick=()=>auth();if($('#panel-verify'))$('#panel-verify').onclick=verification;if($('#new-property'))$('#new-property').onclick=()=>user().verified?publishForm():verification();$$('[data-edit]').forEach(b=>b.onclick=()=>publishForm(property(b.dataset.edit)));$$('[data-toggle]').forEach(b=>b.onclick=()=>{const p=property(b.dataset.toggle);if(p.owner!==currentId)return;p.status=p.status==='active'?'paused':'active';p.updated=Date.now();save();render();});$$('[data-delete]').forEach(b=>b.onclick=()=>{const p=property(b.dataset.delete);if(p.owner!==currentId)return;if(db.rentals.some(r=>r.property===p.id&&['reserved','completed'].includes(r.status))){toast('Conserva el anuncio mientras tenga una separación o alquiler registrado.');return;}modal('Eliminar publicación',`<p>¿Quieres eliminar «${e(p.title)}»? Las conversaciones y visitas previas conservarán su registro.</p><div class="form-actions"><button class="button secondary" id="cancel-delete">Conservar</button><button class="button danger" id="confirm-delete">Eliminar anuncio</button></div>`);$('#cancel-delete').onclick=closeModal;$('#confirm-delete').onclick=()=>{db.properties=db.properties.filter(x=>x.id!==p.id);save();closeModal();render();};});}
 function publishForm(original){if(!isOwner()||!user().verified)return verification();if(original&&original.owner!==currentId)return;const key=original?.id||'new';let draft=db.drafts[currentId+key]||{...original};draft.photos=[...(draft.photos||[])];draft.services=draft.services||[];draft.slots=draft.slots||['Martes 15:00','Jueves 15:00','Sábado 10:00'];let step=1;const persist=()=>{db.drafts[currentId+key]=draft;save();};const capture=()=>{const form=$('#publish-form');if(!form)return;Object.assign(draft,Object.fromEntries(new FormData(form)));if(step===2){draft.pets=$('[name="pets"]',form).checked;draft.furnished=$('[name="furnished"]',form).checked;draft.services=$$('[name="service"]:checked',form).map(c=>c.value);draft.slots=$$('[name="slot"]:checked',form).map(c=>c.value);}persist();};const draw=()=>{modal(original?'Edita tu vivienda':'Abre las puertas a un nuevo comienzo',`<div class="steps">${['Ubicación','Características','Fotografías'].map((s,i)=>`<span class="${step===i+1?'current':''}">${i+1}. ${s}</span>`).join('')}</div><p class="muted">Borrador guardado automáticamente en este navegador. Los campos marcados con * son obligatorios.</p><form id="publish-form"><div class="form-grid">${step===1?`${field('Título del anuncio *','title','text',draft.title||'','required maxlength="85"')}${selectField('Tipo de vivienda *','type',[['Departamento','Departamento'],['Habitación','Habitación'],['Minidepartamento','Minidepartamento'],['Casa','Casa'],['Dúplex','Dúplex'],['Estudio','Estudio']],draft.type)}${selectField('Distrito *','district',['San Miguel','Pueblo Libre','Miraflores','Surquillo','Barranco','San Isidro','Jesús María','Lince','Los Olivos','Santiago de Surco','La Molina'].map(x=>[x,x]),draft.district)}${field('Dirección referencial *','address','text',draft.address||'','required maxlength="180"')}${field('Alquiler mensual (S/) *','price','number',draft.price||'','required min="1" max="100000"')}${field('Latitud referencial *','lat','number',draft.lat||'-12.08','required step="any" min="-90" max="90"')}${field('Longitud referencial *','lng','number',draft.lng||'-77.06','required step="any" min="-180" max="180"')}`:step===2?`${field('Habitaciones *','beds','number',draft.beds||1,'required min="1" max="30"')}${field('Baños *','baths','number',draft.baths||1,'required min="1" max="30"')}${field('Área (m²) *','area','number',draft.area||'','required min="5" max="10000"')}<div class="inline"><label><input name="pets" type="checkbox" ${draft.pets?'checked':''}> Acepta mascotas</label><label><input name="furnished" type="checkbox" ${draft.furnished?'checked':''}> Amoblado</label></div><label class="field full"><span>Descripción *</span><textarea name="description" required minlength="30" maxlength="3000">${e(draft.description||'')}</textarea></label><fieldset class="full box"><legend>Servicios incluidos</legend><div class="inline">${['Agua','Luz','Internet','Mantenimiento','Gas'].map(s=>`<label><input type="checkbox" name="service" value="${s}" ${draft.services.includes(s)?'checked':''}> ${s}</label>`).join('')}</div></fieldset><fieldset class="full box"><legend>Disponibilidad para visitas · selecciona al menos una franja</legend><div class="slots">${['Martes 15:00','Martes 16:00','Jueves 15:00','Jueves 16:00','Sábado 10:00','Sábado 11:00'].map(s=>`<label><input name="slot" type="checkbox" value="${s}" ${draft.slots.includes(s)?'checked':''}> ${s}</label>`).join('')}</div></fieldset>`:`<label class="field full"><span>Fotografías reales de la vivienda * · mínimo 5, máximo 10</span><input id="photo-upload" type="file" accept="image/jpeg,image/png,image/webp" multiple><small>JPG, PNG o WebP. Hasta 5 MB por foto; se optimizan para guardarlas localmente.</small></label><div class="upload-preview full">${draft.photos.map((src,i)=>`<div><img src="${e(src)}" alt="Fotografía ${i+1} de tu borrador"><br><button class="text-button" type="button" data-remove-photo="${i}">Quitar ${i+1}</button></div>`).join('')}</div><p class="full muted">${draft.photos.length} de 5 fotografías mínimas. La publicación básica es gratuita.</p>`}</div><div id="publish-error" role="alert"></div><div class="form-actions">${step>1?'<button class="button secondary" type="button" id="publish-back">Anterior</button>':''}<button class="button" id="publish-next">${step===3?(original?'Guardar cambios':'Publicar vivienda'):'Continuar →'}</button></div></form>`);const form=$('#publish-form');form.oninput=()=>capture();form.onchange=()=>capture();if($('#publish-back'))$('#publish-back').onclick=()=>{capture();step--;draw();};$$('[data-remove-photo]').forEach(b=>b.onclick=()=>{draft.photos.splice(Number(b.dataset.removePhoto),1);persist();draw();});if($('#photo-upload'))$('#photo-upload').onchange=async event=>{const files=[...event.target.files];if(files.length+draft.photos.length>10){toast('Puedes incluir hasta 10 fotografías.');return;}$('#publish-next').disabled=true;for(const file of files){if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5*1024*1024){toast('Usa JPG, PNG o WebP de hasta 5 MB.');continue;}try{draft.photos.push(await compressPhoto(file));}catch{toast('No se pudo leer una de las imágenes.');}}persist();draw();};form.onsubmit=event=>{event.preventDefault();capture();if(step<3){if(step===2&&!draft.slots.length){$('#publish-error').innerHTML='<p class="notice error">Selecciona al menos una franja para visitas.</p>';return;}step++;draw();return;}if(draft.photos.length<5){$('#publish-error').innerHTML='<p class="notice error">Incluye al menos cinco fotografías antes de publicar.</p>';return;}const duplicate=db.properties.some(p=>p.id!==original?.id&&normalize(p.address.trim())===normalize(draft.address.trim())&&p.district===draft.district);if(duplicate){$('#publish-error').innerHTML='<p class="notice error">Ya existe un anuncio para esta dirección. Edita el anuncio existente para evitar duplicados.</p>';return;}const p={...draft,id:original?.id||uid(),owner:currentId,price:Number(draft.price),beds:Number(draft.beds),baths:Number(draft.baths),area:Number(draft.area),lat:Number(draft.lat),lng:Number(draft.lng),updated:Date.now(),status:original?.status||'active',views:original?.views||0,contacts:original?.contacts||0,demo:original?.demo||false};const previous=[...db.properties];if(original)db.properties=db.properties.map(x=>x.id===original.id?p:x);else db.properties.push(p);delete db.drafts[currentId+key];if(!save()){db.properties=previous;db.drafts[currentId+key]=draft;return;}closeModal();render();toast('Tu vivienda se guardó correctamente.');};};draw();}
 function compressPhoto(file){return new Promise((resolve,reject)=>{const url=URL.createObjectURL(file);const img=new Image();img.onload=()=>{const canvas=document.createElement('canvas');const scale=Math.min(1,1000/img.width);canvas.width=img.width*scale;canvas.height=img.height*scale;canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);URL.revokeObjectURL(url);resolve(canvas.toDataURL('image/jpeg',.7));};img.onerror=()=>{URL.revokeObjectURL(url);reject();};img.src=url;});}

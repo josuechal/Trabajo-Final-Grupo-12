@@ -21,6 +21,22 @@ const prepararOpcionesDeVoz = (() => {
     motor?.cancel();
   }
 
+  function detenerLectura() {
+    if (!activo) return;
+    detener();
+    enPausa = false;
+    actualizarControles();
+    const estado = ventana.querySelector('#narrador-estado');
+    if (estado) estado.textContent = 'Lectura detenida.';
+  }
+
+  function zonaActiva() {
+    const abiertas = Array.from(document.querySelectorAll('dialog[open], [role="dialog"][aria-modal="true"]'));
+    const dialogo = abiertas[abiertas.length - 1];
+    if (dialogo) return dialogo.querySelector('#modal-content') || dialogo;
+    return principal;
+  }
+
   function textoLegible(nodo) {
     if (nodo.nodeType === Node.TEXT_NODE) return nodo.textContent.trim();
     if (nodo.nodeType !== Node.ELEMENT_NODE) return '';
@@ -86,7 +102,7 @@ const prepararOpcionesDeVoz = (() => {
   }
 
   function vista() {
-    const zona = ventana.open ? ventana.querySelector('#modal-content') : principal;
+    const zona = zonaActiva();
     const titulo = zona.querySelector('h1, h2, h3');
     const resumen = zona.querySelector('.steps .current') || zona.querySelector('p, legend');
     return [titulo, resumen].filter(Boolean).map(textoLegible).filter(Boolean).join('. ');
@@ -104,7 +120,10 @@ const prepararOpcionesDeVoz = (() => {
     const pausaOpciones = ventana.querySelector('#narrador-pausa-opciones');
     pausaOpciones.disabled = !activo;
     pausaOpciones.textContent = pausa.textContent;
-    ventana.querySelector('#narrador-estado').textContent = ultimoError;
+    const detenerOpciones = ventana.querySelector('#narrador-detener-opciones');
+    if (detenerOpciones) detenerOpciones.disabled = !activo;
+    ventana.querySelector('#narrador-estado').textContent = ultimoError ||
+      (activo ? enPausa ? 'Narrador activo. Lectura pausada.' : 'Narrador activo.' : 'Narrador inactivo.');
   }
 
   function activar(encender) {
@@ -122,7 +141,8 @@ const prepararOpcionesDeVoz = (() => {
       return;
     }
     const resumen = vista();
-    vistaAnterior = [location.hash, ventana.open, resumen].join('|');
+    const zona = zonaActiva();
+    vistaAnterior = [location.hash, zona.id || zona.tagName, resumen].join('|');
     hablar('Narrador activado. ' + resumen);
   }
 
@@ -140,11 +160,13 @@ const prepararOpcionesDeVoz = (() => {
   function anunciarCambios(cambios) {
     if (!activo) return;
     const titulo = vista();
-    const clave = [location.hash, ventana.open, titulo].join('|');
+    const zona = zonaActiva();
+    const clave = [location.hash, zona.id || zona.tagName, titulo].join('|');
     const avisos = new Set();
     for (const cambio of cambios) {
-      const region = cambio.target.closest('[role="alert"], [role="status"], [aria-live="polite"], [aria-live="assertive"]');
-      if (region) avisos.add(textoLegible(region));
+      const objetivo = cambio.target.nodeType === Node.ELEMENT_NODE ? cambio.target : cambio.target.parentElement;
+      const region = objetivo?.closest('[role="alert"], [role="status"], [aria-live="polite"], [aria-live="assertive"]');
+      if (region && region.id !== 'narrador-estado') avisos.add(textoLegible(region));
     }
     if (clave !== vistaAnterior && titulo) {
       if (enPausa) detener();
@@ -152,6 +174,18 @@ const prepararOpcionesDeVoz = (() => {
     }
     vistaAnterior = clave;
     if (avisos.size) hablar([...avisos].filter(Boolean).join('. '));
+  }
+
+  let temporizadorDeAvisos = 0;
+  let cambiosPendientes = [];
+  function programarAviso(cambios = []) {
+    cambiosPendientes.push(...cambios);
+    window.clearTimeout(temporizadorDeAvisos);
+    temporizadorDeAvisos = window.setTimeout(() => {
+      const pendientes = cambiosPendientes;
+      cambiosPendientes = [];
+      anunciarCambios(pendientes);
+    }, 100);
   }
 
   acceso.addEventListener('click', () => activar(!activo));
@@ -168,7 +202,7 @@ const prepararOpcionesDeVoz = (() => {
     motor.getVoices();
     document.addEventListener('focusin', evento => {
       // El control de pausa conserva la frase que la persona quiere interrumpir.
-      if (evento.target.matches('#narrador-pausa, #narrador-pausa-opciones')) return;
+      if (evento.target.matches('#narrador-pausa, #narrador-pausa-opciones, #narrador-detener-opciones')) return;
       if (activo && evento.target.matches('a, button, input, select, textarea, [tabindex="0"], summary')) {
         hablar(descripcion(evento.target));
       }
@@ -179,13 +213,18 @@ const prepararOpcionesDeVoz = (() => {
       }
     });
     document.addEventListener('keydown', evento => {
-      if (activo && evento.key === 'Escape') detener();
+      if (activo && evento.key === 'Escape') detenerLectura();
     });
-    const observador = new MutationObserver(anunciarCambios);
-    observador.observe(principal, { childList: true, subtree: true });
-    observador.observe(ventana, { attributes: true, attributeFilter: ['open'] });
-    observador.observe(document.querySelector('#modal-content'), { childList: true, subtree: true });
-    observador.observe(document.querySelector('#toast'), { childList: true });
+    const observadorPantalla = new MutationObserver(programarAviso);
+    observadorPantalla.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['open', 'hidden', 'inert', 'class', 'aria-hidden', 'aria-expanded', 'aria-current', 'aria-selected', 'aria-pressed']
+    });
+    window.addEventListener('hashchange', () => programarAviso());
+    window.addEventListener('popstate', () => programarAviso());
     window.addEventListener('pagehide', () => { if (activo) detener(); });
   }
 
@@ -200,7 +239,7 @@ const prepararOpcionesDeVoz = (() => {
     }
     seccion.insertAdjacentHTML('beforeend', `
       <label class="chip"><input type="checkbox" id="narrador-activado" aria-keyshortcuts="Alt+N"> Activar narrador</label>
-      <p><kbd>Alt</kbd> + <kbd>N</kbd> activa o desactiva la voz desde cualquier pantalla. Usa Tab para escuchar los controles y Escape para detener la lectura.</p>
+      <p><kbd>Alt</kbd> + <kbd>N</kbd> activa o desactiva la voz desde cualquier pantalla. Usa Tab para escuchar los controles y Leer página para leer la ventana activa. Escape o Detener lectura interrumpen la voz.</p>
       <div class="narrador-ajustes">
         <label class="field"><span>Velocidad de lectura</span><select id="narrador-velocidad">
           <option value="0.75">Lenta (0,75×)</option><option value="1">Normal (1×)</option>
@@ -224,6 +263,9 @@ const prepararOpcionesDeVoz = (() => {
     nivel.onchange = () => { volumen = Number(nivel.value); };
     interruptor.onchange = () => activar(interruptor.checked);
     seccion.querySelector('#narrador-pausa-opciones').onclick = alternarPausa;
+    seccion.querySelector('#narrador-pausa-opciones').insertAdjacentHTML('afterend',
+      '<button class="button secondary" type="button" id="narrador-detener-opciones">Detener lectura</button>');
+    seccion.querySelector('#narrador-detener-opciones').onclick = detenerLectura;
     actualizarControles();
     boton.onclick = () => {
       if (enPausa) {
@@ -231,11 +273,14 @@ const prepararOpcionesDeVoz = (() => {
         enPausa = false;
         actualizarControles();
       }
-      ventana.close();
-      principal.focus({ preventScroll: true });
-      // La lectura solicitada ya incluye el título anunciado al cerrar la ventana.
-      vistaAnterior = [location.hash, false, vista()].join('|');
-      hablar(textoLegible(principal) || 'Esta página no tiene contenido para leer.');
+      let zona = zonaActiva();
+      if (ventana.open && zona.querySelector('#narrador-activado')) {
+        ventana.close();
+        zona = principal;
+        principal.focus({ preventScroll: true });
+      }
+      vistaAnterior = [location.hash, zona.id || zona.tagName, vista()].join('|');
+      hablar(textoLegible(zona) || 'Esta ventana no tiene contenido para leer.');
     };
   };
 })();
