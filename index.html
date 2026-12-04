@@ -4,22 +4,32 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Encuentra, compara y coordina visitas a tu próximo hogar en Lima.">
   <title>Nido · Tu próximo hogar empieza aquí</title>
+  <link rel="stylesheet" href="assets/vendor/bootstrap.min.css">
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="features.css">
+  <link rel="stylesheet" href="dashboard.css">
+  <script src="assets/vendor/chart.umd.min.js" defer></script>
   <script src="features.js" defer></script>
   <script src="app.js" defer></script>
+  <script src="narrador.js" defer></script>
 </head>
 <body>
   <a class="skip" href="#main">Saltar al contenido</a>
   <header class="header">
     <a class="brand" href="#inicio" aria-label="Nido, inicio"><span class="brand-icon">⌂</span> nido<span class="brand-dot">.</span></a>
-    <nav aria-label="Navegación principal" id="nav"></nav>
-    <div class="header-actions"><button id="access" class="icon-btn" aria-label="Opciones de accesibilidad">Aa</button><button id="account" class="button small"></button></div>
+    <nav class="nav align-items-center" aria-label="Navegación principal" id="nav"></nav>
+    <div class="header-actions d-flex align-items-center gap-2">
+      <button id="narrador-directo" type="button" class="button secondary small"
+              aria-keyshortcuts="Alt+N" aria-pressed="false" title="Activar o desactivar el narrador (Alt + N)">Activar narrador</button>
+      <button id="narrador-pausa" type="button" class="button secondary small" hidden>Pausar voz</button>
+      <button id="access" class="icon-btn" aria-label="Opciones de accesibilidad y narrador de voz" title="Accesibilidad y narrador de voz">Aa</button>
+      <button id="account" class="button small"></button>
+    </div>
   </header>
   <main id="main" tabindex="-1"></main>
   <footer><a class="brand" href="#inicio">⌂ nido.</a><p>Un lugar para empezar tu próxima historia.</p><span>Lima, Perú · Proyecto académico · Datos de demostración</span><button class="text-button" id="about">Acerca del sistema y privacidad</button></footer>
   <div id="compare-bar" hidden></div>
   <div id="toast" role="status" aria-live="polite"></div>
-  <dialog id="modal" aria-labelledby="modal-title"><div class="dialog-top"><span class="eyebrow">NIDO · ENCUENTRA TU LUGAR</span><button id="close-modal" class="icon-btn" aria-label="Cerrar ventana">✕</button></div><div id="modal-content"></div></dialog>
+  <dialog id="modal" aria-labelledby="modal-title"><div class="d-flex justify-content-between align-items-center mb-3"><span class="eyebrow">NIDO · ENCUENTRA TU LUGAR</span><button id="close-modal" class="icon-btn" aria-label="Cerrar ventana">✕</button></div><div id="modal-content"></div></dialog>
 </body>
 </html>
